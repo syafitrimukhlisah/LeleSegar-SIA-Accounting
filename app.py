@@ -1044,8 +1044,8 @@ def dashboard():
         st.info("Belum ada data panen.")
     else:
         terakhir = lk.drop_duplicates("kolam", keep="last")
-        grafik_batang(terakhir.set_index("kolam")["laba"].rename("Laba (Rp)"),
-                      "kolam", "laba", "Laba (Rp)")
+        grafik_batang(terakhir[["kolam", "laba"]].rename(columns={"laba": "Laba"}),
+                      "kolam", "Laba", "Laba (Rp juta)")
         st.dataframe(
             fmt_rp(fmt_qty_df(terakhir.sort_values("laba", ascending=False), ["kg_panen"], "Kg"),
                    ["penjualan", "hpp", "upah", "laba", "laba_per_kg"]),
