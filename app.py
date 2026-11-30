@@ -8,7 +8,9 @@ from zoneinfo import ZoneInfo
 
 import streamlit as st
 import streamlit.components.v1 as components
+import altair as alt
 import pandas as pd
+from supabase import create_client
 from supabase import create_client
 
 # =========================================================
@@ -960,6 +962,41 @@ def batalkan(nama_tbl, r, alasan):
 
 
 # ------------------------- Dashboard -------------------------
+def grafik_batang(df, x, y, judul_y, lebar=(2, 1), format_juta=True):
+    """Grafik batang dengan ukuran batang tetap, sumbu Y mulai dari 0, lebar dibatasi."""
+    sumbu_y = alt.Axis(labelExpr="datum.value / 1000000 + ' jt'") if format_juta else alt.Axis()
+    chart = (
+        alt.Chart(df)
+        .mark_bar(size=40, color="#0068c9")
+        .encode(
+            x=alt.X(f"{x}:N", sort=None, title=None, axis=alt.Axis(labelAngle=0)),
+            y=alt.Y(f"{y}:Q", title=judul_y, scale=alt.Scale(domainMin=0 if df[y].min() >= 0 else None),
+                    axis=sumbu_y),
+            tooltip=[x, alt.Tooltip(f"{y}:Q", format=",.0f")],
+        )
+        .properties(height=300)
+    )
+    kiri, _ = st.columns(list(lebar))
+    kiri.altair_chart(chart, use_container_width=True)
+
+
+def grafik_pendapatan(sl):
+    """Pendapatan per bulan: maksimal 6 bulan sampai periode aktif, bulan kosong tampil 0."""
+    sl = sl.copy()
+    sl["tanggal"] = pd.to_datetime(sl["tanggal"])
+    sl["total"] = pd.to_numeric(sl["total"], errors="coerce").fillna(0)
+    per = sl.groupby(sl["tanggal"].dt.to_period("M"))["total"].sum()
+
+    aktif = pd.Period(periode_aktif(), freq="M")
+    akhir = max(per.index.max(), aktif)
+    awal = max(min(per.index.min(), aktif - 5), akhir - 5)
+    per = per.reindex(pd.period_range(awal, akhir, freq="M"), fill_value=0)
+
+    df = per.reset_index()
+    df.columns = ["bulan", "Pendapatan"]
+    df["Bulan"] = df["bulan"].map(lambda p: f"{BULAN[p.month - 1][:3]} {p.year}")
+    grafik_batang(df, "Bulan", "Pendapatan", "Pendapatan (Rp juta)")
+
 def dashboard():
     st.title("Dashboard Lele Segar 🐠")
     a = saldo()
@@ -991,14 +1028,7 @@ def dashboard():
     if sl.empty:
         st.info("Belum ada data penjualan.")
     else:
-        sl["tanggal"] = pd.to_datetime(sl["tanggal"])
-        sl["total"] = pd.to_numeric(sl["total"], errors="coerce").fillna(0)
-        per_bulan = (
-            sl.groupby(sl["tanggal"].dt.to_period("M").astype(str))["total"]
-            .sum()
-            .rename("Pendapatan (Rp)")
-        )
-        st.bar_chart(per_bulan)
+        grafik_pendapatan(sl)
 
     st.subheader("🗺️ Peta Kolam")
     tk = tabel_kolam()
@@ -1014,7 +1044,8 @@ def dashboard():
         st.info("Belum ada data panen.")
     else:
         terakhir = lk.drop_duplicates("kolam", keep="last")
-        st.bar_chart(terakhir.set_index("kolam")["laba"].rename("Laba (Rp)"))
+        grafik_batang(terakhir.set_index("kolam")["laba"].rename("Laba (Rp)"),
+                      "kolam", "laba", "Laba (Rp)")
         st.dataframe(
             fmt_rp(fmt_qty_df(terakhir.sort_values("laba", ascending=False), ["kg_panen"], "Kg"),
                    ["penjualan", "hpp", "upah", "laba", "laba_per_kg"]),
